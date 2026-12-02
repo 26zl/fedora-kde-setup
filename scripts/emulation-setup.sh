@@ -21,9 +21,12 @@ ok()      { echo -e "  ${TEAL}✓${RESET} $1"; journal "ok: $1"; }
 warn()    { echo -e "  ${RED}!${RESET} $1"; journal "warning: $1"; }
 section() { echo -e "\n${TEAL}━━━ $1 ━━━${RESET}"; journal "$1"; }
 
-DUCKSTATION_VERSION=v0.1-12442
-DUCKSTATION_REV=dd4a0eb779296a525f8b10b6d9a45911ad6d088f
-DUCKSTATION_SHA256=4d5c3dcfd9937dc9e77b8fcd5f879b8ec0c69551d5ed13462592073608542fca
+# DuckStation has its Linux build only on the rolling "latest" release, replaced in place at every stable
+# release: no fixed hash can pin it, so the file must match the SHA-256 GitHub's release API lists for it
+DUCKSTATION_RELEASE=https://api.github.com/repos/stenzek/duckstation/releases/tags/latest
+DUCKSTATION_URL=https://github.com/stenzek/duckstation/releases/download/latest/DuckStation-x64.AppImage
+DUCKSTATION_LICENSE_URL=https://raw.githubusercontent.com/stenzek/duckstation/refs/tags/latest/LICENSE
+# the CC BY-NC-ND 4.0 text; a release under any other text is installed with a warning
 DUCKSTATION_LICENSE_SHA256=38762e3777f4ec00a6f769062a7c3f704fb78ce08303ecff88558da4c49cf9ea
 # the release's package file on GitLab; its SHA-256 is the one GitLab's API lists for it
 ES_DE_VERSION=3.5.0
@@ -48,8 +51,11 @@ mkdir -p "$applications"
 staging=$(mktemp -d "$applications/.emulation-setup.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
 
-fetch() {  # URL NAME SHA256
+download() {  # URL NAME
     curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 "$1" -o "$staging/$2"
+}
+fetch() {  # URL NAME SHA256
+    download "$1" "$2"
     printf '%s  %s\n' "$3" "$staging/$2" | sha256sum -c --quiet -
 }
 install_appimage() {  # NAME
@@ -72,11 +78,34 @@ EOF
     mv -fT "$staging/$1.desktop" "$menu/$1.desktop"
 }
 
-section "Downloads (pinned, checked before anything is installed)"
-fetch "https://github.com/stenzek/duckstation/releases/download/$DUCKSTATION_VERSION/DuckStation-x64.AppImage" \
-    DuckStation-x64.AppImage "$DUCKSTATION_SHA256"
-fetch "https://raw.githubusercontent.com/stenzek/duckstation/$DUCKSTATION_REV/LICENSE" \
-    DuckStation-LICENSE.txt "$DUCKSTATION_LICENSE_SHA256"
+section "Downloads (checked before anything is installed)"
+if ! download "$DUCKSTATION_RELEASE" duckstation-release.json; then
+    warn "GitHub's API did not describe DuckStation's release; it answers 60 requests an hour per address."
+    warn "Nothing was installed. Run this script again later."
+    exit 1
+fi
+duckstation_build=$(python3 -I - "$staging/duckstation-release.json" <<'EOF'
+import json
+import re
+import sys
+
+try:
+    release = json.load(open(sys.argv[1]))
+    asset, = (asset for asset in release["assets"] if asset["name"] == "DuckStation-x64.AppImage")
+    digest = re.fullmatch(r"sha256:([0-9a-f]{64})", asset["digest"] or "").group(1)
+    date = re.fullmatch(r"(\d{4}-\d{2}-\d{2})T.*", asset["updated_at"]).group(1)
+except Exception:
+    sys.exit("GitHub's release API lists no SHA-256 for DuckStation-x64.AppImage, so nothing was installed.")
+print(digest, date)
+EOF
+)
+read -r duckstation_sha256 duckstation_date <<<"$duckstation_build"
+fetch "$DUCKSTATION_URL" DuckStation-x64.AppImage "$duckstation_sha256"
+download "$DUCKSTATION_LICENSE_URL" DuckStation-LICENSE.txt
+cc_by_nc_nd="Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International"
+duckstation_license=$cc_by_nc_nd
+printf '%s  %s\n' "$DUCKSTATION_LICENSE_SHA256" "$staging/DuckStation-LICENSE.txt" | sha256sum -c --status - ||
+    duckstation_license="changed upstream since this setup was written"
 fetch "$ES_DE_URL" ES-DE_x64.AppImage "$ES_DE_SHA256"
 fetch "$RPCS3_URL" rpcs3_linux64.AppImage "$RPCS3_SHA256"
 fetch "$SHADPS4_URL" shadps4.zip "$SHADPS4_SHA256"
@@ -91,15 +120,16 @@ with zipfile.ZipFile(sys.argv[1]) as archive, archive.open("Shadps4-sdl.AppImage
         open(sys.argv[2], "xb") as appimage:
     shutil.copyfileobj(member, appimage)
 EOF
-ok "Every download matches its pinned SHA-256"
+ok "Every download matches its SHA-256: the pinned one, for DuckStation the one GitHub lists for the current build"
 
 section "DuckStation (official AppImage)"
 cat >"$staging/DuckStation-SOURCE.txt" <<EOF
 DuckStation by Connor McLaughlin and contributors
-Version: $DUCKSTATION_VERSION
-Source: https://github.com/stenzek/duckstation/tree/$DUCKSTATION_REV
+Build: upstream's stable release, uploaded $duckstation_date
+SHA-256: $duckstation_sha256
+Source: https://github.com/stenzek/duckstation/tree/latest
 Official download: https://www.duckstation.org/
-License: Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International
+License: $duckstation_license
 License text: DuckStation-LICENSE.txt
 The upstream AppImage is unmodified and retains its bundled third-party notices.
 EOF
@@ -107,7 +137,11 @@ chmod 644 "$staging/DuckStation-LICENSE.txt" "$staging/DuckStation-SOURCE.txt"
 mv -fT "$staging/DuckStation-LICENSE.txt" "$applications/DuckStation-LICENSE.txt"
 mv -fT "$staging/DuckStation-SOURCE.txt" "$applications/DuckStation-SOURCE.txt"
 install_appimage DuckStation-x64.AppImage
-ok "DuckStation $DUCKSTATION_VERSION: $applications/DuckStation-x64.AppImage"
+ok "DuckStation (stable build of $duckstation_date): $applications/DuckStation-x64.AppImage"
+if [ "$duckstation_license" != "$cc_by_nc_nd" ]; then
+    warn "DuckStation's license is no longer the CC BY-NC-ND 4.0 text this setup was written for."
+    warn "Read $applications/DuckStation-LICENSE.txt before using it."
+fi
 # DuckStation's own rule: $XDG_CONFIG_HOME/duckstation when that is an absolute path, else ~/.local/share/duckstation
 case ${XDG_CONFIG_HOME-} in
     /*) duckstation_data="$XDG_CONFIG_HOME/duckstation" ;;
@@ -225,7 +259,7 @@ ok "Emulator Flatpaks can read $readable"
 
 section "ES-DE default emulators"
 mkdir -p "$HOME/ES-DE/custom_systems"
-# es_find_rules.xml resolves %EMULATOR_DUCKSTATION% to the pinned AppImage alone, ahead of a leftover Flatpak
+# es_find_rules.xml resolves %EMULATOR_DUCKSTATION% to the AppImage alone, ahead of a leftover Flatpak
 for f in es_systems.xml es_find_rules.xml; do
     if ! cmp -s "configs/es-de/$f" "$HOME/ES-DE/custom_systems/$f"; then
         cp --backup=numbered "configs/es-de/$f" "$HOME/ES-DE/custom_systems/$f"

@@ -26,6 +26,7 @@ for name in esde rpcs3 shadps4-app xenia; do
 done
 printf 'Synthetic upstream license fixture.\n' >"$tmp/license.fixture"
 printf 'Corrupt download.\n' >"$tmp/corrupt.fixture"
+printf 'Synthetic successor license.\n' >"$tmp/other-license.fixture"
 printf 'Synthetic PS3 save.\n' >"$tmp/save.fixture"
 printf 'Synthetic memory card.\n' >"$tmp/card.fixture"
 duckstation_fixture="$tmp/duckstation.fixture"
@@ -35,15 +36,21 @@ cp "$tmp/card.fixture" "$duckstation_fixture/memcards/fixture.mcd"
 printf '[Main]\nSettingsVersion = 3\n' >"$duckstation_fixture/settings.ini"
 printf 'Synthetic game list cache.\n' >"$duckstation_fixture/cache/gamelist.cache"
 
-# The real pins: a full SHA-256 per download, and URLs that name one fixed build.
+# The real pins: a full SHA-256 per download, and URLs that name one fixed build. DuckStation is the exception:
+# its Linux build exists only on its rolling stable release, so its SHA-256 comes from GitHub's API at run time.
 python3 - "$repo/scripts/emulation-setup.sh" <<'PY'
 import re
 import sys
 
 values = dict(re.findall(r"^([A-Z0-9_]+)=(\S+)$", open(sys.argv[1]).read(), flags=re.M))
-for name in ("DUCKSTATION", "DUCKSTATION_LICENSE", "ES_DE", "RPCS3", "SHADPS4", "XENIA_EDGE"):
+for name in ("DUCKSTATION_LICENSE", "ES_DE", "RPCS3", "SHADPS4", "XENIA_EDGE"):
     assert re.fullmatch(r"[0-9a-f]{64}", values[f"{name}_SHA256"]), f"{name} has no SHA-256 pin"
 urls = {name: url for name, url in values.items() if name.endswith("_URL")}
+duckstation = "stenzek/duckstation"
+assert "DUCKSTATION_SHA256" not in values, "a pin cannot hold for DuckStation's rolling release"
+assert values["DUCKSTATION_RELEASE"] == f"https://api.github.com/repos/{duckstation}/releases/tags/latest"
+assert urls.pop("DUCKSTATION_URL") == f"https://github.com/{duckstation}/releases/download/latest/DuckStation-x64.AppImage"
+assert urls.pop("DUCKSTATION_LICENSE_URL") == f"https://raw.githubusercontent.com/{duckstation}/refs/tags/latest/LICENSE"
 assert re.search(r"/package_files/\d+/download$", urls["ES_DE_URL"]), "ES-DE is not one package file"
 assert "/releases/download/build-" in urls["RPCS3_URL"], "RPCS3 is not one build"
 assert f"/rpcs3-v{values['RPCS3_VERSION']}-" in urls["RPCS3_URL"], "RPCS3 URL and version differ"
@@ -67,9 +74,9 @@ with zipfile.ZipFile(root / "shadps4.fixture", "w") as archive:
     archive.write(root / "shadps4-app.fixture", "Shadps4-sdl.AppImage")
 path = root / "repo/scripts/emulation-setup.sh"
 script = path.read_text()
-for key, name in [("DUCKSTATION_SHA256", "app.fixture"), ("DUCKSTATION_LICENSE_SHA256", "license.fixture"),
-                  ("ES_DE_SHA256", "esde.fixture"), ("RPCS3_SHA256", "rpcs3.fixture"),
-                  ("SHADPS4_SHA256", "shadps4.fixture"), ("XENIA_EDGE_SHA256", "xenia.fixture")]:
+for key, name in [("DUCKSTATION_LICENSE_SHA256", "license.fixture"), ("ES_DE_SHA256", "esde.fixture"),
+                  ("RPCS3_SHA256", "rpcs3.fixture"), ("SHADPS4_SHA256", "shadps4.fixture"),
+                  ("XENIA_EDGE_SHA256", "xenia.fixture")]:
     digest = hashlib.sha256((root / name).read_bytes()).hexdigest()
     script, count = re.subn(rf"^{key}=[0-9a-f]{{64}}$", f"{key}={digest}", script, flags=re.M)
     assert count == 1, f"missing {key} pin"
@@ -117,9 +124,26 @@ while [ "$#" -gt 0 ]; do
         *) shift ;;
     esac
 done
+if [[ $url == */releases/tags/latest ]]; then
+    # what GitHub's API says about DuckStation's rolling release: the x64 build among its other assets
+    asset=DuckStation-x64.AppImage
+    digest="\"sha256:$(sha256sum <"$EMULATION_FIXTURES/app.fixture" | cut -d' ' -f1)\""
+    case ${EMULATION_DOWNLOAD:-good} in
+        bad-release) echo 'Not Found' >"$destination"; exit 0 ;;
+        no-asset) asset=DuckStation-arm64.AppImage ;;
+        no-digest) digest=null ;;
+        weak-digest) digest='"md5:d41d8cd98f00b204e9800998ecf8427e"' ;;
+    esac
+    other="\"sha256:$(sha256sum <"$EMULATION_FIXTURES/corrupt.fixture" | cut -d' ' -f1)\""
+    printf '{"assets": [{"name": "DuckStation-x64-SSE2.AppImage", "digest": %s, "updated_at": "2026-01-01T00:00:00Z"},
+  {"name": "%s", "digest": %s, "updated_at": "2026-01-02T03:04:05Z"}]}\n' "$other" "$asset" "$digest" >"$destination"
+    exit 0
+fi
 case $url in
     */DuckStation-x64.AppImage) source_file=app.fixture; corrupt=bad-app ;;
-    */LICENSE) source_file=license.fixture; corrupt=bad-license ;;
+    */LICENSE)
+        source_file=license.fixture corrupt=
+        [ "${EMULATION_DOWNLOAD:-good}" != other-license ] || source_file=other-license.fixture ;;
     */package_files/*/download) source_file=esde.fixture; corrupt=bad-esde ;;
     */rpcs3-v*_linux64.AppImage) source_file=rpcs3.fixture; corrupt=bad-rpcs3 ;;
     */shadps4-linux-sdl-*.zip) source_file=shadps4.fixture; corrupt=bad-shadps4 ;;
@@ -172,17 +196,22 @@ copied_duckstation_data() {  # DESTINATION
 flatpak_apps="net.pcsx2.PCSX2 org.libretro.RetroArch com.github.Rosalie241.RMG org.azahar_emu.Azahar org.ppsspp.PPSSPP
               net.kuribo64.melonDS org.flycast.Flycast info.cemu.Cemu org.DolphinEmu.dolphin-emu"
 
-# A download that fails or misses its pin stops the run before anything is installed.
+# A download that fails or misses its SHA-256, pinned or listed by GitHub, stops the run before anything is installed.
 new_home corrupt
 mkdir -p "$applications"
 printf 'Existing DuckStation.\n' >"$applications/DuckStation-x64.AppImage"
 printf 'Existing ES-DE.\n' >"$applications/ES-DE_x64.AppImage"
 cp -a "$applications" "$tmp/existing-applications"
-for mode in bad-download bad-app bad-license bad-esde bad-rpcs3 bad-shadps4 bad-xenia; do
+for mode in bad-download bad-release no-asset no-digest weak-digest bad-app bad-esde bad-rpcs3 bad-shadps4 bad-xenia; do
     : >"$EMULATION_LOG"
     if EMULATION_DOWNLOAD=$mode run_setup >"$tmp/output" 2>&1; then
         fail "$mode passed checksum validation"
     fi
+    case $mode in
+        bad-download) grep -q 'Run this script again later' "$tmp/output" || fail "no advice after GitHub's API failed" ;;
+        bad-release | no-asset | no-digest | weak-digest)
+            grep -q 'lists no SHA-256 for DuckStation' "$tmp/output" || fail "$mode did not say what GitHub's API lacked" ;;
+    esac
     diff -r "$tmp/existing-applications" "$applications" >/dev/null || fail "$mode changed ~/Applications"
     ! grep -qv '^curl ' "$EMULATION_LOG" || fail "$mode went on past the downloads"
     [ ! -e "$test_home/.local/share/applications" ] || fail "$mode added menu entries"
@@ -201,6 +230,13 @@ installed=$(find "$applications" -mindepth 1 -printf '%P\n' | LC_ALL=C sort | pa
     fail "unexpected files in ~/Applications: $installed"
 cmp -s "$tmp/license.fixture" "$applications/DuckStation-LICENSE.txt" || fail "license notice was not preserved"
 grep -q 'Attribution-NonCommercial-NoDerivatives 4.0' "$applications/DuckStation-SOURCE.txt" || fail "missing separate upstream license notice"
+grep -qxF "Build: upstream's stable release, uploaded 2026-01-02" "$applications/DuckStation-SOURCE.txt" ||
+    fail "the source notice does not date the installed DuckStation build"
+grep -qxF "SHA-256: $(sha256sum <"$tmp/app.fixture" | cut -d' ' -f1)" "$applications/DuckStation-SOURCE.txt" ||
+    fail "the source notice does not identify the installed DuckStation build"
+grep -q '^curl .*api\.github\.com/repos/stenzek/duckstation/releases/tags/latest' "$EMULATION_LOG" ||
+    fail "DuckStation's SHA-256 was not read from GitHub's API"
+! grep -q "DuckStation's license" "$tmp/output" || fail "a warning about an unchanged DuckStation license"
 for entry in es-de:ES-DE_x64.AppImage rpcs3:rpcs3_linux64.AppImage; do
     desktop="$test_home/.local/share/applications/${entry%%:*}.desktop"
     grep -qxF "Exec=\"$applications/${entry#*:}\"" "$desktop" || fail "the ${entry%%:*} menu entry does not start its AppImage"
@@ -254,6 +290,16 @@ installed = os.listdir(sys.argv[3])
 for pattern in ("rpcs3*.AppImage", "Shadps4-sdl*.AppImage", "xenia_edge*.AppImage"):
     assert len([name for name in installed if fnmatchcase(name, pattern)]) == 1, pattern
 PY
+
+# A DuckStation release under another license text is installed with that text and a warning.
+new_home other-license
+EMULATION_DOWNLOAD=other-license setup_ok
+cmp -s "$tmp/app.fixture" "$applications/DuckStation-x64.AppImage" || fail "DuckStation was not installed under a changed license"
+cmp -s "$tmp/other-license.fixture" "$applications/DuckStation-LICENSE.txt" || fail "the release's own license text was not installed"
+grep -qxF 'License: changed upstream since this setup was written' "$applications/DuckStation-SOURCE.txt" ||
+    fail "the source notice does not say the license changed"
+! grep -q 'Creative Commons' "$applications/DuckStation-SOURCE.txt" || fail "the source notice names a license the release left"
+grep -q "DuckStation's license is no longer the CC BY-NC-ND 4.0 text" "$tmp/output" || fail "no warning about a changed license"
 
 # Coming from the PCSX2/RPCS3/Dolphin/RetroArch Flatpaks and the EOL DuckStation Flatpak.
 new_home upgrade
