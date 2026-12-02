@@ -63,7 +63,7 @@ Developed and verified on an AMD desktop with a discrete NVIDIA card next to the
 │   ├── conky/conky.conf        # Desktop system stats widget
 │   ├── fastfetch/config.jsonc  # fastfetch module layout
 │   ├── es-de/es_systems.xml    # ~/ES-DE/custom_systems/ — the installed emulator as each system's default
-│   ├── es-de/es_find_rules.xml # ~/ES-DE/custom_systems/ — DuckStation resolves to the pinned AppImage
+│   ├── es-de/es_find_rules.xml # ~/ES-DE/custom_systems/ — DuckStation resolves to its AppImage
 │   ├── fish/
 │   │   ├── config.fish         # Fish shell config (aliases, zoxide, starship)
 │   │   └── functions/ya.fish   # Yazi cd-on-exit wrapper
@@ -138,7 +138,7 @@ Developed and verified on an AMD desktop with a discrete NVIDIA card next to the
 │   ├── setup-configs.sh        # Numbered user config backups and repeat installs
 │   ├── sleep-hooks.sh          # Display lifecycle, USB quirks and systemd unit ordering
 │   ├── nvidia-vram.sh          # GPU capacity, disk storage and failure paths
-│   ├── emulation-setup.sh      # Pinned AppImage downloads and ES-DE selection
+│   ├── emulation-setup.sh      # Checked AppImage downloads and ES-DE selection
 │   ├── setup-restore.sh        # Recovery gates and boot/EFI archive round trips
 │   ├── windows-vm.sh           # Windows VM setup: input checks before sudo, the VM definition
 │   ├── fresh-install.sh        # CI: apply-system.sh and the README's copy steps on a fresh Fedora
@@ -985,7 +985,7 @@ bash scripts/emulation-setup.sh
 | Xbox 360 | Xenia Edge | Official AppImage |
 | Frontend | ES-DE (EmulationStation Desktop Edition) | Official AppImage |
 
-Every AppImage and the shadPS4 zip is pinned by version and SHA-256 and checked before anything is installed; nothing downloaded runs during setup. They go to `~/Applications`, where ES-DE's own find rules look for them, and ES-DE and RPCS3 get a menu entry under Games. ES-DE comes from [es-de.org](https://es-de.org/)'s own Linux build: the Terra RPM it replaced arrived weeks after each new Fedora release, and Fedora 45 had none. The built-in updaters of ES-DE, DuckStation and RPCS3 can move them to newer builds; running the script again puts the pinned ones back. Xenia Edge has no stable channel, only a release per commit, so its pin is one commit's build. Vita3K (PS Vita) is left out: it publishes only a `continuous` build that is replaced in place, which no hash can pin. Disk space is in [Requirements](#requirements).
+Every AppImage and the shadPS4 zip is checked against a SHA-256 before anything is installed, and nothing downloaded runs during setup. All but DuckStation are pinned by version and hash. DuckStation publishes its Linux build only on its rolling `latest` release, which it replaces in place at every stable release, so no fixed hash can pin it: the script installs the current stable build and checks it against the SHA-256 that GitHub's release API lists for that file. The AppImages go to `~/Applications`, where ES-DE's own find rules look for them, and ES-DE and RPCS3 get a menu entry under Games. ES-DE comes from [es-de.org](https://es-de.org/)'s own Linux build: the Terra RPM it replaced arrived weeks after each new Fedora release, and Fedora 45 had none. The built-in updaters of ES-DE, DuckStation and RPCS3 can move them to newer builds; running the script again puts the pinned ones back and brings DuckStation to upstream's current stable build. Xenia Edge has no stable channel, only a release per commit, so its pin is one commit's build. Vita3K (PS Vita) is left out: it has no stable channel, only a `continuous` build that is replaced in place with every commit. Disk space is in [Requirements](#requirements).
 
 ### Default emulators
 
@@ -1012,11 +1012,12 @@ Not shipped — provide your own dumps:
 
 > ROMs on a separate disk: move `~/Emulation/roms` to the disk and symlink it back, then run the script again. It grants the emulator Flatpaks the link's target as well as `~/Emulation`.
 
-DuckStation uses the unmodified official `v0.1-12442` AppImage. Both the executable and
-the license are checked against pinned SHA-256 values before replacement. Its separate
+DuckStation uses the unmodified official AppImage of upstream's current stable release, the
+download its own README names. Its separate
 [CC BY-NC-ND 4.0 license](https://github.com/stenzek/duckstation/blob/dd4a0eb779296a525f8b10b6d9a45911ad6d088f/LICENSE)
 includes noncommercial and no-derivatives conditions; this repository's MIT license
-does not relicense DuckStation. License and source notices are installed alongside it.
+does not relicense DuckStation. The release's license text and a source notice are installed
+alongside it; the script warns when that text is no longer the CC BY-NC-ND 4.0 one.
 
 ### Controller (DualSense)
 
@@ -1108,7 +1109,7 @@ GitHub CLI login and a git identity derived from it: installs `gh`, logs in thro
 
 ### `scripts/emulation-setup.sh`
 
-Retro emulation setup — installs ES-DE and one emulator per system (pinned official AppImages, Flathub, and Dolphin's own Flatpak repository), moves an RPCS3 Flatpak's data and copies a DuckStation Flatpak's data to their AppImages, grants the Flatpaks ROM access, and makes each emulator ES-DE's default for its system. BIOS/firmware/ROMs are user-provided (see the printed manual steps). See [Emulation](#emulation).
+Retro emulation setup — installs ES-DE and one emulator per system (official AppImages checked against a SHA-256, Flathub, and Dolphin's own Flatpak repository), moves an RPCS3 Flatpak's data and copies a DuckStation Flatpak's data to their AppImages, grants the Flatpaks ROM access, and makes each emulator ES-DE's default for its system. BIOS/firmware/ROMs are user-provided (see the printed manual steps). See [Emulation](#emulation).
 
 ### `scripts/strata-setup.sh`
 
