@@ -93,6 +93,7 @@ Developed and verified on an AMD desktop with a discrete NVIDIA card next to the
 │   ├── user-runtime-dir-noquota.conf # user-runtime-dir@.service drop-in — drop the /dev/shm quota at login
 │   ├── firefox-policies.json   # /etc/firefox/policies/ — telemetry, Studies, Pocket and sponsored content off
 │   ├── zram-generator.conf     # /etc/systemd/ — ZRAM as large as RAM, up to 8GB, zstd
+│   ├── oomd-cgroup-kill.cil    # /usr/local/share/selinux/ — SELinux module: lets systemd-oomd carry out a kill
 │   ├── tmp-mount-override.conf # /etc/systemd/system/tmp.mount.d/ — drop tmpfs usrquota
 │   ├── scx_loader.toml         # /etc/scx_loader/ — scx_lavd Gaming mode on desktops
 │   ├── scx_loader-laptop.toml  # /etc/scx_loader/ — scx_lavd Auto mode on laptops
@@ -599,6 +600,20 @@ sudo systemctl daemon-reload
 `/tmp` takes effect on reboot; `/dev/shm` from the next login. An `/etc/fstab` entry for
 `/dev/shm` does **not** work — verified live, the quota survives it.
 
+### 18. Out-of-Memory Handling (systemd-oomd)
+
+Since systemd 261 `systemd-oomd` ends a unit by writing `1` to its `cgroup.kill`, a file only the cgroup's owner may write (root, or the user for units of the session). Fedora 45's SELinux policy allows the daemon neither the `dac_override` capability it carries for that nor the write itself ([selinux-policy#3486](https://github.com/fedora-selinux/selinux-policy/issues/3486)). No kill lands, Fedora's own memory-pressure rule included: the journal repeats `Marked … for killing` while the unit lives on, `Failed to write to cgroup.kill … Permission denied` is logged at debug level only, and the capability denial is not audited.
+
+```bash
+sudo mkdir -p /usr/local/share/selinux
+sudo cp system/oomd-cgroup-kill.cil /usr/local/share/selinux/oomd-cgroup-kill.cil
+sudo semodule -i /usr/local/share/selinux/oomd-cgroup-kill.cil
+```
+
+The module holds the two rules the upstream issue asks for. `bash scripts/verify-setup.sh` asks the loaded policy for both, so it also passes once Fedora's policy has them. After a kill the unit's journal says `systemd-oomd killed N process(es) in this unit`; `Marked … for killing` alone is not proof.
+
+This restores Fedora's default and nothing more: a slice whose memory pressure stays above 80% for 20 s loses the unit below it with the most reclaim activity. A runaway can use up RAM and zram before that, and the kernel's OOM killer, which ranks single processes, then takes other applications first when the runaway is many small ones. `ManagedOOMSwap=kill` is left unset on purpose. It ends the unit holding the most swap, and the kernel swaps out the oldest pages first: with swap smaller than the idle memory of everything else (Fedora caps zram at 8 GB) it is full of other applications' pages and a new runaway holds none. Measured on Fedora 45 with 4 GB of RAM: with 1 GiB of swap already full, oomd ended the three largest swap holders one after another and the runaway was left to the kernel; with as much swap as RAM it ended only the runaway.
+
 ---
 
 ## Security Tooling
@@ -1097,7 +1112,7 @@ Automated setup for a fresh Fedora 45 KDE install. Run after the initial system 
 
 ### `scripts/apply-system.sh`
 
-Takes a snapper snapshot of `/` (see [Undoing Changes](#undoing-changes)), then deploys every file in `system/` to its live path (see the repository structure above) and reloads what can be reloaded without a reboot, including a `scx_loader` restart when its config changed. Hardware-specific files follow the detection: NVIDIA configs only with an NVIDIA driver, the desktop or laptop variants of tuned, scx and the kernel parameters. A config it deployed earlier that no longer fits the hardware, such as the NVIDIA files after a GPU swap, is removed as long as it is unedited. `fedora-setup.sh` calls it during setup; run it standalone to re-apply system configs after editing them.
+Takes a snapper snapshot of `/` (see [Undoing Changes](#undoing-changes)), then deploys every file in `system/` to its live path (see the repository structure above) and reloads what can be reloaded without a reboot, including a `scx_loader` restart when its config changed. With SELinux on it also loads the policy module `oomd-cgroup-kill` (step 18). Hardware-specific files follow the detection: NVIDIA configs only with an NVIDIA driver, the desktop or laptop variants of tuned, scx and the kernel parameters. A config it deployed earlier that no longer fits the hardware, such as the NVIDIA files after a GPU swap, is removed as long as it is unedited. `fedora-setup.sh` calls it during setup; run it standalone to re-apply system configs after editing them.
 
 ### `scripts/lib/hw.sh` and `setup.conf`
 
@@ -1151,7 +1166,7 @@ Upgrades to the next Fedora release; see [Upgrading Fedora](#upgrading-fedora). 
 
 ### `scripts/verify-setup.sh`
 
-Checks the live system against what the setup configures: failed units, kernel arguments, auditd, zram, the sched_ext scheduler, tuned, the NVIDIA driver and suspend backing capacity, sleep services, gamescope's capability, NTSync, the firewall, SELinux, every deployed `system/` file and the RPM language list, unmounted fstab entries, the filesystem drivers and NVIDIA module of a newly installed kernel before it boots, the RPM Fusion release packages, pending `.rpmnew` files and, when set up, the ES-DE AppImage, the CUDA repo exclude and the GPU backend a running Ollama found. Run it after `fedora-setup.sh` and on the first boot of a new Fedora release. It changes nothing and exits 1 when a check fails.
+Checks the live system against what the setup configures: failed units, kernel arguments, auditd, zram, the SELinux permission systemd-oomd's kills need, the sched_ext scheduler, tuned, the NVIDIA driver and suspend backing capacity, sleep services, gamescope's capability, NTSync, the firewall, SELinux, every deployed `system/` file and the RPM language list, unmounted fstab entries, the filesystem drivers and NVIDIA module of a newly installed kernel before it boots, the RPM Fusion release packages, pending `.rpmnew` files and, when set up, the ES-DE AppImage, the CUDA repo exclude and the GPU backend a running Ollama found. Run it after `fedora-setup.sh` and on the first boot of a new Fedora release. It changes nothing and exits 1 when a check fails.
 
 ### `scripts/rice-start.sh` — alias: `rice`
 
@@ -1198,6 +1213,9 @@ cat /sys/kernel/sched_ext/root/ops   # lavd_...
 lsblk | grep zram
 cat /proc/sys/vm/swappiness  # 180
 
+# systemd-oomd's kills can land: the SELinux module is loaded
+sudo semodule -l | grep -x oomd-cgroup-kill
+
 # Firewall
 firewall-cmd --list-services  # dhcpv6-client
 
@@ -1216,7 +1234,7 @@ Run in a terminal, the scripts that change the system leave their ✓ and ! line
 
 - **Pre-install recovery**: before package or configuration changes, `fedora-setup.sh` creates private read-only root and separate home snapshots plus verified `/boot` and EFI archives under `/.fedora-kde-setup-backups/run-*`. A `READY` marker identifies a completed backup; `RECOVERY.txt`, `layout.txt` and `mounts.txt` record recovery instructions, original layout and RTC policy. Recover from a Fedora live USB after saving newer work elsewhere. A later run reuses a completed restore point instead of adding one; Snapper does not manage them, and `scripts/disk-cleanup.sh` lists them and removes them on request. They protect the supported root/home/boot layout; external disks, firmware and EFI NVRAM are outside their scope. Filesystem snapshots on the same disk are not protection against disk loss or an atomic application transaction.
 - **Later system deployments**: `apply-system.sh` separately takes a Snapper root snapshot and prints its number. `sudo snapper -c root status <n>..0` lists what changed since, and `sudo snapper -c root undochange <n>..0 <path>` reverts a file. Its root snapshot excludes `/boot`; use the original pre-install archives when reverting that install, or remove later kernel arguments with `sudo grubby --update-kernel=ALL --remove-args="<args>"`.
-- **System files**: every target listed under Repository Structure is a file the setup adds, so deleting it undoes it once its units are off: run `sudo systemctl disable --now nvidia-vram-check.service kde-display-sleep.service usb-autosuspend.service` first, because a deleted unit that `sleep.target` still requires stops every suspend, and `sudo systemctl daemon-reload` after. `/var/lib/nvidia-vram-check` holds one number the capacity check wrote and can go too. The exceptions are `/etc/dnf/dnf.conf` and `/etc/tuned/ppd.conf`, which replace package defaults. Delete those and run `sudo dnf reinstall <package>` (`rpm -qf <file>` names it); a reinstall alone keeps the edited file because it is `%config(noreplace)`. The login screen wallpaper is one key in `/etc/plasmalogin.conf`; `apply-system.sh` with `RICE=no` removes it. `kernel.kexec_load_disabled` and `kernel.unprivileged_bpf_disabled` stay set until the next boot after `/etc/sysctl.d/99-tweaks.conf` is gone.
+- **System files**: every target listed under Repository Structure is a file the setup adds, so deleting it undoes it once its units are off: run `sudo systemctl disable --now nvidia-vram-check.service kde-display-sleep.service usb-autosuspend.service` first, because a deleted unit that `sleep.target` still requires stops every suspend, and `sudo systemctl daemon-reload` after. `/var/lib/nvidia-vram-check` holds one number the capacity check wrote and can go too. The SELinux module stays loaded after its file is gone: `sudo semodule -r oomd-cgroup-kill` removes it. The exceptions are `/etc/dnf/dnf.conf` and `/etc/tuned/ppd.conf`, which replace package defaults. Delete those and run `sudo dnf reinstall <package>` (`rpm -qf <file>` names it); a reinstall alone keeps the edited file because it is `%config(noreplace)`. The login screen wallpaper is one key in `/etc/plasmalogin.conf`; `apply-system.sh` with `RICE=no` removes it. `kernel.kexec_load_disabled` and `kernel.unprivileged_bpf_disabled` stay set until the next boot after `/etc/sysctl.d/99-tweaks.conf` is gone.
 - **Services, firewall, KDE settings**: the commands in the guide above are the record; `systemctl unmask`, `firewall-cmd --permanent --add-service=<name>` and `kwriteconfig6` with the old value reverse them.
 - **Changes with no file to delete**: `fedora-setup.sh` swaps `glibc-all-langpacks` for your languages' langpacks and limits RPM translations to them in `/etc/rpm/macros.image-language-conf`, which `apply-system.sh` rewrites on every run (reinstall `glibc-all-langpacks`, delete the file and stop running `apply-system.sh` to undo it). It disables ABRT (`sudo systemctl enable --now abrtd`), removes Fedora's Flatpak remote when nothing uses it, and writes these KDE keys with `kwriteconfig6`: KWin `LatencyPolicy`, the gamepad, zoom, shake-cursor and blur plugins, the Meta-only launcher shortcut, launch feedback, the splash screen, `loginMode`, `AnimationDurationFactor`, Baloo indexing and the lock-screen wallpaper.
 - **User configs**: `fedora-setup.sh` keeps replaced config files, including files within theme directories, the Conky unit, optional audio rules and helper scripts, as `<file>.~N~` next to each file. It preserves unrelated files inside copied theme directories. KDE settings written through `kwriteconfig6` need their own reversal.

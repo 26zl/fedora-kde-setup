@@ -1,0 +1,5 @@
+; systemd-oomd 261+ ends a unit by writing its cgroup.kill, which only the cgroup's owner (root or the
+; user) may write. Fedora's policy denies both steps, the first without an audit record, so no kill
+; lands (fedora-selinux/selinux-policy#3486).
+(allow systemd_oomd_t self (capability (dac_override)))
+(allow systemd_oomd_t cgroup_t (file (write)))

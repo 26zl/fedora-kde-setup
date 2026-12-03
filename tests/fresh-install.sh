@@ -26,9 +26,18 @@ dnf -y -q install systemd-udev kmod tuned diffutils
 stub=$(mktemp -d)
 printf '#!/bin/sh\nexec "$@"\n' >"$stub/sudo"
 printf '#!/bin/sh\nexit 1\n' >"$stub/snapper"
-for c in grubby kreadconfig6 kwriteconfig6 modprobe restorecon setquota sysctl systemctl systemd-tmpfiles tuned-adm udevadm; do
+for c in grubby kreadconfig6 kwriteconfig6 modprobe restorecon selinuxenabled setquota sysctl systemctl systemd-tmpfiles tuned-adm udevadm; do
     printf '#!/bin/sh\nexit 0\n' >"$stub/$c"
 done
+# keeps the one module it was given, as the policy store does, and lists it with its checksum
+cat >"$stub/semodule" <<STUB
+#!/bin/sh
+case \$1 in
+    -l) cat "$stub/semodule.list" 2>/dev/null ;;
+    -i) echo "\$2" >>"$stub/semodule.installs"
+        echo "\$(basename "\$2" .cil) sha256:\$(sha256sum "\$2" | cut -d' ' -f1)" >"$stub/semodule.list" ;;
+esac
+STUB
 chmod +x "$stub"/*
 # an empty HW_ROOT has no GPU, battery or Windows, so FORM_FACTOR and NVIDIA_DRIVER decide
 HW_ROOT=$(mktemp -d)
@@ -59,7 +68,13 @@ case $2 in
         grep -q 'NVreg_TemporaryFilePath=/var/tmp' /etc/modprobe.d/nvidia-580xx-storage.conf ||
             { echo "FAILED: 580xx keeps its suspend store on the /tmp tmpfs" >&2; exit 1; }
         ;;
-    laptop) FORM_FACTOR=laptop NVIDIA_DRIVER=none bash scripts/apply-system.sh --yes ;;
+    laptop)
+        FORM_FACTOR=laptop NVIDIA_DRIVER=none bash scripts/apply-system.sh --yes
+        FORM_FACTOR=laptop NVIDIA_DRIVER=none bash scripts/apply-system.sh --yes >/dev/null
+        [ "$(cat "$stub/semodule.installs")" = /usr/local/share/selinux/oomd-cgroup-kill.cil ] ||
+            { echo "FAILED: two runs did not install the SELinux module exactly once" >&2; exit 1; }
+        echo "apply-system.sh: SELinux module installed on the first run, left alone on the second"
+        ;;
     readme)
         failed=0 prev=""
         while IFS=$'\t' read -r block cmd; do

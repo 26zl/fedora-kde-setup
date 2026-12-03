@@ -76,6 +76,9 @@ else
     echo "   - take this setup's wallpaper off the login screen (RICE=no)"
 fi
 echo "   - set the kernel arguments on every installed kernel: $KERNEL_ARGS"
+if selinuxenabled 2>/dev/null; then
+    echo "   - load the SELinux module oomd-cgroup-kill, without which no kill by systemd-oomd lands"
+fi
 echo "   - restart journald, and scx_loader and systemd-resolved only when their config changed"
 confirm
 
@@ -267,6 +270,22 @@ sudo systemctl daemon-reload
 # drop-in clears /dev/shm limit at each login; clear the current session now too
 sudo setquota -u "${SUDO_UID:-$(id -u)}" 0 0 0 0 /dev/shm 2>/dev/null || true
 ok "usrquota dropped on /tmp (reboot); /dev/shm per-user limit cleared at each login"
+
+section "Out-of-memory handling"
+sudo mkdir -p /usr/local/share/selinux
+sudo cp system/oomd-cgroup-kill.cil /usr/local/share/selinux/oomd-cgroup-kill.cil
+if selinuxenabled 2>/dev/null; then
+    # installing rebuilds the whole policy: only when the installed module is not this file
+    cil_sum=$(sha256sum system/oomd-cgroup-kill.cil)
+    if sudo semodule -l -m | grep -xF "oomd-cgroup-kill sha256:${cil_sum%% *}" >/dev/null ||
+        sudo semodule -i /usr/local/share/selinux/oomd-cgroup-kill.cil; then
+        ok "SELinux lets systemd-oomd end a unit (module oomd-cgroup-kill)"
+    else
+        warn "the SELinux module oomd-cgroup-kill did not load: systemd-oomd's kills stay blocked"
+    fi
+else
+    ok "SELinux is off: systemd-oomd needs no policy module"
+fi
 
 section "gamescope capabilities"
 sudo mkdir -p /etc/dnf/libdnf5-plugins/actions.d
