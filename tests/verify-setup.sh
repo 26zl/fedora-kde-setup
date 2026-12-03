@@ -16,6 +16,7 @@ case "$*" in
         [ "$VERIFY_PROBES" = available ] || exit 1
         echo 'example.service loaded failed failed Example service' ;;
     "is-active -q ollama") [ "${OLLAMA_ACTIVE:-yes}" = yes ] || exit 3 ;;
+    "is-active -q systemd-oomd") [ "${OOMD_ACTIVE:-yes}" = yes ] || exit 3 ;;
     "show ollama -p ExecStartPre --value")
         echo "{ path=/usr/bin/nvidia-modprobe ; argv[]=/usr/bin/nvidia-modprobe -c0 -u ; ignore_errors=yes ; start_time=[n/a] ; stop_time=[n/a] ; pid=1 ; code=exited ; status=${PRE_STATUS:-0} }" ;;
 esac
@@ -95,6 +96,46 @@ export VERIFY_PORTS=8080/tcp
 run_probe available
 expect '→ firewall (public): services=dhcpv6-client; ports=8080/tcp'
 [[ $output != *'✓ firewall'* ]] || { echo 'FAIL: explicit firewall ports were ignored' >&2; exit 1; }
+# systemd-oomd's kills: without selinuxfs there is no policy to ask
+expect '→ SELinux is off'
+# the two permissions a kill needs are asked from the loaded SELinux policy; a FIFO held open stands in
+# for selinuxfs' access node, where each query reads the next prepared answer
+selinuxfs="$tmp/hardware/sys/fs/selinux"
+mkdir -p "$selinuxfs/class/capability/perms" "$selinuxfs/class/file/perms"
+printf 4 >"$selinuxfs/class/capability/index"
+printf 2 >"$selinuxfs/class/capability/perms/dac_override"
+printf 6 >"$selinuxfs/class/file/index"
+printf 3 >"$selinuxfs/class/file/perms/write"
+policy_answers() {  # allowed-mask for the capability query, then for the file query
+    exec 8>&-
+    rm -f "$selinuxfs/access"
+    mkfifo "$selinuxfs/access"
+    exec 8<>"$selinuxfs/access"
+    printf '%s ffffffff 0 ffffffff 1 0\n' "$@" >&8
+}
+policy_answers 22 80057
+run_probe available
+expect "✓ SELinux lets systemd-oomd write a unit's cgroup.kill"
+# Fedora 45's answers: only the kill capability, no write on cgroup files
+policy_answers 20 80053
+run_probe available
+expect "✗ SELinux denies systemd-oomd the write to a unit's cgroup.kill"
+policy_answers 22 80053
+run_probe available
+expect "✗ SELinux denies systemd-oomd the write to a unit's cgroup.kill"
+policy_answers 20 80057
+run_probe available
+expect "✗ SELinux denies systemd-oomd the write to a unit's cgroup.kill"
+policy_answers unknown unknown
+run_probe available
+expect '✗ cannot ask the SELinux policy'
+# a stopped systemd-oomd has no kills to allow
+policy_answers 20 80053
+OOMD_ACTIVE=no run_probe available
+expect '→ systemd-oomd is not running'
+[[ $output != *'cgroup.kill'* ]] || { echo 'FAIL: the SELinux policy was asked for a stopped systemd-oomd' >&2; exit 1; }
+exec 8>&-
+rm -rf "$tmp/hardware/sys"
 # emulation set up: the ES-DE AppImage must be there; any user-run dnf query must not wait on a key import prompt
 mkdir -p "$tmp/home/ES-DE/custom_systems" "$tmp/home/Applications"
 : >"$tmp/dnf.log"

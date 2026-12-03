@@ -32,6 +32,16 @@ check() {  # description command...
 zram_active()   { swapon --show=NAME --noheadings | grep -q zram; }
 enforcing()     { [ "$(getenforce)" = Enforcing ]; }
 gamescope_nice() { getcap "$(command -v gamescope)" | grep -q cap_sys_nice; }
+# the loaded SELinux policy's answer: 0 allowed, 1 denied, 2 none
+selinux_allows() {  # source-context target-context class permission
+    local fs=$root/sys/fs/selinux class bit allowed=""
+    { class=$(< "$fs/class/$3/index") && bit=$(< "$fs/class/$3/perms/$4"); } 2>/dev/null || return 2
+    [[ $class$bit =~ ^[0-9]+$ ]] || return 2
+    # selinuxfs answers on the descriptor the query was written to
+    { printf '%s %s %s' "$1" "$2" "$class" >&9 && read -r allowed _ <&9; } 9<> "$fs/access" 2>/dev/null
+    [[ $allowed =~ ^[0-9a-f]+$ ]] || return 2
+    ((0x$allowed >> (bit - 1) & 1))
+}
 
 FORM_FACTOR=$(hw_form_factor)
 NVIDIA_BRANCH=$(hw_nvidia_driver)
@@ -65,6 +75,25 @@ else
     fail "RPM Fusion release packages missing or for another release:$stale (README step 3 reinstalls them)"
 fi
 check "zram swap active" zram_active
+# systemd-oomd ends a unit by writing its cgroup.kill, which SELinux has to allow twice (system/oomd-cgroup-kill.cil)
+oomd_domain=system_u:system_r:systemd_oomd_t:s0
+if ! systemctl is-active -q systemd-oomd 2>/dev/null; then
+    note "systemd-oomd is not running: only the kernel's OOM killer acts when memory runs out"
+elif [ ! -e "$root/sys/fs/selinux/access" ]; then
+    note "SELinux is off: no policy between systemd-oomd and a unit's cgroup.kill"
+else
+    selinux_allows "$oomd_domain" "$oomd_domain" capability dac_override
+    override=$?
+    selinux_allows "$oomd_domain" system_u:object_r:cgroup_t:s0 file write
+    write=$?
+    if [ "$override$write" = 00 ]; then
+        pass "SELinux lets systemd-oomd write a unit's cgroup.kill"
+    elif [ "$override" -eq 2 ] || [ "$write" -eq 2 ]; then
+        fail "cannot ask the SELinux policy whether systemd-oomd may write a unit's cgroup.kill"
+    else
+        fail "SELinux denies systemd-oomd the write to a unit's cgroup.kill, so its kills never land (bash scripts/apply-system.sh loads the module)"
+    fi
+fi
 # bluetoothd uses the kernel crypto API (AF_ALG) that Fedora 45 starts restricting
 if systemctl is-enabled -q bluetooth 2>/dev/null; then check "bluetooth running" systemctl is-active -q bluetooth; fi
 # nofail keeps the boot clean when a mount stops working: a replaced disk, a driver the kernel dropped
