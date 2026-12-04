@@ -2,7 +2,7 @@ name: ShellCheck
 
 on:
   push:
-    branches: ["**"]
+    branches: ["main"]  # other branches are checked by their pull request, so no commit runs twice
   pull_request:
     branches: ["**"]
 

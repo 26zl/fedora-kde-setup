@@ -1,5 +1,5 @@
-# Local overrides, read by fedora-setup.sh, apply-system.sh, verify-setup.sh, fedora-upgrade.sh and
-# strata-setup.sh in scripts/.
+# Local overrides, read by fedora-setup.sh, apply-system.sh, verify-setup.sh, fedora-upgrade.sh,
+# strata-setup.sh and windows-vm-setup.sh in scripts/.
 # Copy to setup.conf (git-ignored) and uncomment what you need. Anything left
 # unset follows the hardware detection in scripts/lib/hw.sh.
 
