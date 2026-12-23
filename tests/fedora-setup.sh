@@ -38,6 +38,8 @@ cat >"$stub/sudo" <<'STUB'
 #!/bin/bash
 printf 'sudo %s\n' "$*" >>"$SAFE_LOG"
 [ "$1" != tee ] || sed 's/^/tee< /' >>"$SAFE_LOG"
+# the akmods key probe: present only when a test says so
+[ "$1" != test ] || [ "${AKMODS_KEY:-no}" = yes ]
 STUB
 cat >"$stub/rpm" <<'STUB'
 #!/bin/bash
@@ -126,7 +128,16 @@ apply=$(grep -nx 'apply-system --yes' "$SAFE_LOG" | cut -d: -f1)
 [ "$(blocks "$home")" -eq 1 ] || fail "configs/bashrc was not appended once"
 [ "$(grep -cxF "$attach_line" "$home/.bashrc" || true)" -eq 1 ] || fail "ble-attach was not added once"
 [ "$(tail -n 2 "$home/.bashrc" | head -n 1)" = "$attach_line" ] || fail "ble-attach is not the last line of the block"
-head -n 2 "$home/.bashrc" | grep -qF 'source ~/.local/share/blesh/ble.sh --noattach' || fail "ble.sh is not loaded first"
+head -n 2 "$home/.bashrc" | grep -F 'source ~/.local/share/blesh/ble.sh --noattach' >/dev/null || fail "ble.sh is not loaded first"
+
+# NVIDIA: the akmods key exists before the first build, and an existing key is kept
+! grep -q 'kmodgenca\|akmod-nvidia' "$SAFE_LOG" || fail "a machine without NVIDIA touched the akmods key or driver"
+NVIDIA_DRIVER=current run 0 "$tmp/home-nvidia" --yes
+key=$(grep -nxF 'sudo kmodgenca -a' "$SAFE_LOG" | cut -d: -f1 || true)
+akmod=$(grep -n '^sudo dnf install -y akmod-nvidia' "$SAFE_LOG" | cut -d: -f1 || true)
+{ [ -n "$key" ] && [ -n "$akmod" ] && [ "$key" -lt "$akmod" ]; } || fail "the akmods key was not created before akmod-nvidia was installed"
+AKMODS_KEY=yes NVIDIA_DRIVER=current run 0 "$tmp/home-nvidia" --yes
+! grep -q 'kmodgenca' "$SAFE_LOG" || fail "an existing akmods key was replaced"
 
 # a second run, now with terra-release installed: dnf refuses --repofrompath for a configured repo id
 TERRA_INSTALLED=yes run 0 "$home" --yes

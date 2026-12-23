@@ -234,8 +234,12 @@ sudo dnf install -y intel-media-driver
 **NVIDIA** — the current branch covers Turing (RTX 20 / GTX 16) and newer. Maxwell, Pascal and Volta (GTX 900 / 10) need the `580xx` branch, the last one that supports them; for those cards, use `akmod-nvidia-580xx` and `xorg-x11-drv-nvidia-580xx-cuda` instead. Kepler and older cards stay on nouveau.
 
 ```bash
+sudo dnf install -y akmods
+sudo test -f /etc/pki/akmods/certs/public_key.der || sudo kmodgenca -a
 sudo dnf install -y akmod-nvidia xorg-x11-drv-nvidia-cuda libva-nvidia-driver
 ```
+
+The first two lines create the akmods signing key before the first build: akmods signs a module with the key that exists when it builds, and only creates one at the next boot. `fedora-setup.sh` does the same.
 
 Wait ~5 minutes for akmods to build the kernel module, then:
 

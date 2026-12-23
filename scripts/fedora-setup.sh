@@ -161,6 +161,12 @@ sudo dnf config-manager setopt 'terra.includepkgs=terra-release,terra-gpg-keys,s
 ok "COPR (scoped): scx-scheds, yazi, mise; Terra: starship"
 
 section "GPU drivers"
+if [ -n "$NVIDIA_BRANCH" ]; then
+    # akmods signs a module with the key that exists when it builds, and creates a key only at the next boot;
+    # without one the first build is unsigned and the key to enroll is missing
+    sudo dnf install -y akmods
+    sudo test -f /etc/pki/akmods/certs/public_key.der || sudo kmodgenca -a
+fi
 case "$NVIDIA_BRANCH" in
     current)
         sudo dnf install -y akmod-nvidia xorg-x11-drv-nvidia-cuda libva-nvidia-driver
