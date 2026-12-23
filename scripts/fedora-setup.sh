@@ -104,6 +104,8 @@ else
 fi
 
 section "DNF configuration"
+# a proxy or mirror setting of your own is replaced; the first copy stays beside it
+[ ! -f /etc/dnf/dnf.conf ] || sudo cp -n /etc/dnf/dnf.conf /etc/dnf/dnf.conf.orig
 sudo cp system/dnf.conf /etc/dnf/dnf.conf
 ok "DNF configured (max 2 kernels, parallel downloads)"
 
