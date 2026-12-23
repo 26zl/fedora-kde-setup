@@ -149,7 +149,7 @@ printf '#!/bin/sh\nexit 0\n' >"$tmp/home/Applications/ES-DE_x64.AppImage"
 chmod +x "$tmp/home/Applications/ES-DE_x64.AppImage"
 run_home
 expect '✓ ES-DE AppImage installed'
-! grep -v -- '--assumeno' "$tmp/dnf.log" | grep -q . || { echo 'FAIL: a dnf query can wait on a prompt' >&2; exit 1; }
+! grep -v -- '--assumeno' "$tmp/dnf.log" | grep . >/dev/null || { echo 'FAIL: a dnf query can wait on a prompt' >&2; exit 1; }
 
 # the next kernel must have every filesystem driver /etc/fstab names, noauto entries included
 run_probe available

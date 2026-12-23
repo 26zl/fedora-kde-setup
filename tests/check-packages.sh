@@ -39,7 +39,7 @@ guarded=$(grep -ohP 'repoquery --available \K[a-z0-9][a-z0-9._+-]*' scripts/*.sh
 for p in $(sed ':a;/\\$/{N;s/\\\n//;ba}' scripts/*.sh | grep -oP 'dnf install -y \K.*' |
            tr ' ' '\n' | grep -E '^[a-z0-9][a-z0-9._+-]*$' | sort -u); do
     # -y: makecache does not always import Terra's key; unanswered, the prompt drops the repo
-    dnf -y -q repoquery --available "$p" | grep -q . && continue
+    dnf -y -q repoquery --available "$p" | grep . >/dev/null && continue
     if grep -qx -- "$p" <<<"$guarded"; then
         echo "::warning::not available on Fedora $rel, skipped by the script that installs it: $p"
     else

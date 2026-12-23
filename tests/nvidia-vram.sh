@@ -75,7 +75,7 @@ BACKING_FS=tmpfs bash "$repo/system/nvidia-vram-check.sh" >/dev/null
 
 # with no path, the open module keeps the store in RAM from 615.71.09 on: MemAvailable counts, /tmp does not
 write_version 'Open Kernel Module' 615.78.08
-BACKING_FREE=1 bash "$repo/system/nvidia-vram-check.sh" | grep -q 'RAM has room' ||
+BACKING_FREE=1 bash "$repo/system/nvidia-vram-check.sh" | grep 'RAM has room' >/dev/null ||
     { echo 'FAIL: the in-RAM store was measured on /tmp' >&2; exit 1; }
 write_meminfo 4000000
 reject 'RAM needs at least'

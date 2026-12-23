@@ -450,7 +450,7 @@ STUB
         [[ $output == *"https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-45.noarch.rpm"* ]] ||
         fail "no RPM Fusion reinstall command"
     [[ $output == *"sudo dnf install emulationstation-de"* ]] || fail "no reinstall hint for a package without a build"
-    if ! grep -q '^resolve LC_ALL=C$' "$SAFE_LOG" || grep '^resolve ' "$SAFE_LOG" | grep -qvx 'resolve LC_ALL=C'; then
+    if ! grep -q '^resolve LC_ALL=C$' "$SAFE_LOG" || grep '^resolve ' "$SAFE_LOG" | grep -vx 'resolve LC_ALL=C' >/dev/null; then
         fail "dnf's report was parsed in a translated locale"
     fi
     [[ $download == *"--setopt=skip_if_unavailable=True"* ]] || fail "a repo without a build for the new release can stop the download"
