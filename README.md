@@ -1124,7 +1124,7 @@ Takes a snapper snapshot of `/` (see [Undoing Changes](#undoing-changes)), then 
 
 ### `scripts/setup-github.sh`
 
-GitHub CLI login and a git identity derived from it: installs `gh`, logs in through the browser, wires git to gh's credential helper, then sets `user.name` and `user.email` from the GitHub account (the noreply address when the account email is hidden), `init.defaultBranch main`, `pull.rebase false` and `push.autoSetupRemote`. Run without sudo; gh keeps its credentials per user.
+GitHub CLI login and a git identity derived from it: installs `gh`, logs in through the browser, wires git to gh's credential helper, then sets `user.name` and `user.email` from the GitHub account (the noreply address when the account email is hidden), `init.defaultBranch main`, `pull.rebase false` and `push.autoSetupRemote`, each only when it is not set yet, so a real name or another address chosen earlier survives a re-run. Run without sudo; gh keeps its credentials per user.
 
 ### `scripts/emulation-setup.sh`
 

@@ -470,4 +470,31 @@ STUB
     ! grep -q 'system-upgrade download' "$SAFE_LOG" || fail "the download began without a restore point"
 fi
 
+# setup-github.sh fills in the git identity but keeps one that is already there
+gh_home="$tmp/gh-home"
+mkdir -p "$gh_home/bin"
+cat >"$gh_home/bin/gh" <<'STUB'
+#!/bin/bash
+case "$*" in
+    "auth status") exit 0 ;;
+    "api user --jq .login") echo octo ;;
+    "api user --jq .id") echo 42 ;;
+    "api user --jq .email // empty") ;;
+esac
+STUB
+chmod +x "$gh_home/bin/gh"
+gh_run() { env -i PATH="$gh_home/bin:$PATH" HOME="$gh_home" GIT_CONFIG_GLOBAL="$gh_home/gitconfig" \
+    NO_COLOR=1 bash "$repo/scripts/setup-github.sh" >/dev/null 2>&1 </dev/null; }
+rm -f "$gh_home/gitconfig"
+gh_run || fail "setup-github.sh failed on a fresh git config"
+[ "$(git config --file "$gh_home/gitconfig" user.name)" = octo ] || fail "setup-github.sh did not set user.name"
+[ "$(git config --file "$gh_home/gitconfig" user.email)" = 42+octo@users.noreply.github.com ] || fail "setup-github.sh did not set the noreply address"
+git config --file "$gh_home/gitconfig" user.name "Real Name"
+git config --file "$gh_home/gitconfig" user.email real@example.invalid
+git config --file "$gh_home/gitconfig" pull.rebase true
+gh_run || fail "setup-github.sh failed on a git config that was set up already"
+[ "$(git config --file "$gh_home/gitconfig" user.name)" = "Real Name" ] || fail "setup-github.sh replaced user.name"
+[ "$(git config --file "$gh_home/gitconfig" user.email)" = real@example.invalid ] || fail "setup-github.sh replaced user.email"
+[ "$(git config --file "$gh_home/gitconfig" pull.rebase)" = true ] || fail "setup-github.sh replaced pull.rebase"
+
 echo "All helper script failure-path tests passed."
