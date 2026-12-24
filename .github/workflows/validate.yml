@@ -41,24 +41,24 @@ jobs:
 
       - name: Validate TOML files
         run: |
-          for f in $(find . -name "*.toml" -not -path "./.git/*"); do
+          while IFS= read -r -d '' f; do
             echo "Validating $f"
-            python3 -c "import tomllib; tomllib.load(open('$f','rb'))" && echo "  OK" || exit 1
-          done
+            python3 -c "import sys, tomllib; tomllib.load(open(sys.argv[1], 'rb'))" "$f" && echo "  OK" || exit 1
+          done < <(find . -name "*.toml" -not -path "./.git/*" -print0)
 
       - name: Validate XML files
         run: |
-          for f in $(find . -name "*.xml" -not -path "./.git/*"); do
+          while IFS= read -r -d '' f; do
             echo "Validating $f"
-            python3 -c "import xml.etree.ElementTree as ET; ET.parse('$f')" && echo "  OK" || exit 1
-          done
+            python3 -c "import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])" "$f" && echo "  OK" || exit 1
+          done < <(find . -name "*.xml" -not -path "./.git/*" -print0)
 
       - name: Validate JSON files
         run: |
-          for f in $(find . -name "*.json" -not -path "./.git/*"); do
+          while IFS= read -r -d '' f; do
             echo "Validating $f"
-            python3 -c "import json; json.load(open('$f'))" && echo "  OK" || exit 1
-          done
+            python3 -c "import json, sys; json.load(open(sys.argv[1]))" "$f" && echo "  OK" || exit 1
+          done < <(find . -name "*.json" -not -path "./.git/*" -print0)
 
       - name: Validate udev rules
         run: |

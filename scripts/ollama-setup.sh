@@ -67,21 +67,21 @@ free_mib() {
 load_free() {  # num_gpu model
     curl -fsS -m 300 "$API/api/generate" -d \
         "{\"model\":\"$2\",\"stream\":false,\"think\":false,\"keep_alive\":\"30s\",\"prompt\":\"hi\",\"options\":{\"num_ctx\":$CTX,\"num_gpu\":$1,\"num_predict\":1}}" >/dev/null 2>&1 || return 1
-    "$OLLAMA" ps 2>/dev/null | grep -q "$2" || return 1
+    "$OLLAMA" ps 2>/dev/null | grep "$2" >/dev/null || return 1
     free_mib
 }
 
 verify() {
     local failed=0 free split baked backend home
     echo "  ollama: $("$OLLAMA" --version 2>&1 | awk '{print $NF}')"
-    "$OLLAMA" list 2>/dev/null | grep -q "$NAME" || { warn "$NAME is not installed (run with sudo first)"; return 1; }
-    if systemctl show ollama -p Environment 2>/dev/null | grep -q "OLLAMA_GPU_OVERHEAD=$OVERHEAD"; then
+    "$OLLAMA" list 2>/dev/null | grep "$NAME" >/dev/null || { warn "$NAME is not installed (run with sudo first)"; return 1; }
+    if systemctl show ollama -p Environment 2>/dev/null | grep "OLLAMA_GPU_OVERHEAD=$OVERHEAD" >/dev/null; then
         ok "reserve floor: OLLAMA_GPU_OVERHEAD set"
     else
         warn "reserve floor: not set (run with sudo)"
         failed=1
     fi
-    if systemctl show ollama -p Environment 2>/dev/null | grep -qE 'OLLAMA_MAX_LOADED_MODELS=1( |$)'; then
+    if systemctl show ollama -p Environment 2>/dev/null | grep -E 'OLLAMA_MAX_LOADED_MODELS=1( |$)' >/dev/null; then
         ok "one model at a time: OLLAMA_MAX_LOADED_MODELS set"
     else
         warn "one model at a time: not set (run with sudo)"
@@ -136,7 +136,7 @@ dnf install -y jq zstd
 ok "jq, zstd"
 
 section "Ollama $OLLAMA_VERSION (upstream)"
-if "$OLLAMA" --version 2>/dev/null | grep -q "version is ${OLLAMA_VERSION#v}$"; then
+if "$OLLAMA" --version 2>/dev/null | grep "version is ${OLLAMA_VERSION#v}$" >/dev/null; then
     ok "already installed"
 else
     curl -fL --connect-timeout 20 --speed-limit 1024 --speed-time 60 --retry 3 -o "$tmp/ollama.tar.zst" \
@@ -275,7 +275,7 @@ if [ -z "$best" ] && [ "$bestfree_val" -ge "$PASS" ]; then
     warn "no layer count reaches ${TARGET} MiB free; using num_gpu=$best with ${bestfree_val} MiB"
 fi
 [ -n "$best" ] || {
-    if "$OLLAMA" list 2>/dev/null | grep -q "^$NAME:"; then
+    if "$OLLAMA" list 2>/dev/null | grep "^$NAME:" >/dev/null; then
         warn "no layer count leaves ${PASS} MiB free; the previously tuned $NAME is kept unchanged"
     else
         warn "no layer count leaves ${PASS} MiB free; model tuning stopped"

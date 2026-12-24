@@ -292,7 +292,7 @@ created=$(line_of '^ollama-created ')
 [ -n "$created" ] || fail "no model was baked"
 grep -qx "ollama-created $name from=$tuning num_gpu=42 num_ctx=$ctx" "$SAFE_LOG" ||
     fail "$name was not baked from $tuning at the first fit with a context of $ctx"
-head -n "$created" "$SAFE_LOG" | grep -q '^load ' || fail "nothing was loaded during tuning"
+head -n "$created" "$SAFE_LOG" | grep '^load ' >/dev/null || fail "nothing was loaded during tuning"
 bad=$(head -n "$created" "$SAFE_LOG" | grep '^load ' | grep -v "^load $tuning " || true)
 [ -z "$bad" ] || fail "tuning loaded something other than $tuning: $bad"
 bad=$(head -n "$created" "$SAFE_LOG" | grep '^load ' | grep -v " num_ctx=$ctx\$" || true)

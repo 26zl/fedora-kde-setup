@@ -47,12 +47,16 @@ login="$(gh api user --jq .login)"
 id="$(gh api user --jq .id)"
 email="$(gh api user --jq '.email // empty')"
 [ -z "$email" ] && email="${id}+${login}@users.noreply.github.com"
-git config --global user.name "$login"
-git config --global user.email "$email"
+# a value set earlier, such as a real name or a work address, stays
+git_default() {  # key value
+    git config --global --get "$1" >/dev/null || git config --global "$1" "$2"
+}
+git_default user.name "$login"
+git_default user.email "$email"
 
-git config --global init.defaultBranch main
-git config --global pull.rebase false
-git config --global push.autoSetupRemote true
+git_default init.defaultBranch main
+git_default pull.rebase false
+git_default push.autoSetupRemote true
 
 ok "user.name  = $(git config --global user.name)"
 ok "user.email = $(git config --global user.email)"

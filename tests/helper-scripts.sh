@@ -450,7 +450,7 @@ STUB
         [[ $output == *"https://download1.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-45.noarch.rpm"* ]] ||
         fail "no RPM Fusion reinstall command"
     [[ $output == *"sudo dnf install emulationstation-de"* ]] || fail "no reinstall hint for a package without a build"
-    if ! grep -q '^resolve LC_ALL=C$' "$SAFE_LOG" || grep '^resolve ' "$SAFE_LOG" | grep -qvx 'resolve LC_ALL=C'; then
+    if ! grep -q '^resolve LC_ALL=C$' "$SAFE_LOG" || grep '^resolve ' "$SAFE_LOG" | grep -vx 'resolve LC_ALL=C' >/dev/null; then
         fail "dnf's report was parsed in a translated locale"
     fi
     [[ $download == *"--setopt=skip_if_unavailable=True"* ]] || fail "a repo without a build for the new release can stop the download"
@@ -469,5 +469,32 @@ STUB
     [[ $output == *"snapper has a root config but took no snapshot"* ]] || fail "no diagnostic for the failed snapshot"
     ! grep -q 'system-upgrade download' "$SAFE_LOG" || fail "the download began without a restore point"
 fi
+
+# setup-github.sh fills in the git identity but keeps one that is already there
+gh_home="$tmp/gh-home"
+mkdir -p "$gh_home/bin"
+cat >"$gh_home/bin/gh" <<'STUB'
+#!/bin/bash
+case "$*" in
+    "auth status") exit 0 ;;
+    "api user --jq .login") echo octo ;;
+    "api user --jq .id") echo 42 ;;
+    "api user --jq .email // empty") ;;
+esac
+STUB
+chmod +x "$gh_home/bin/gh"
+gh_run() { env -i PATH="$gh_home/bin:$PATH" HOME="$gh_home" GIT_CONFIG_GLOBAL="$gh_home/gitconfig" \
+    NO_COLOR=1 bash "$repo/scripts/setup-github.sh" >/dev/null 2>&1 </dev/null; }
+rm -f "$gh_home/gitconfig"
+gh_run || fail "setup-github.sh failed on a fresh git config"
+[ "$(git config --file "$gh_home/gitconfig" user.name)" = octo ] || fail "setup-github.sh did not set user.name"
+[ "$(git config --file "$gh_home/gitconfig" user.email)" = 42+octo@users.noreply.github.com ] || fail "setup-github.sh did not set the noreply address"
+git config --file "$gh_home/gitconfig" user.name "Real Name"
+git config --file "$gh_home/gitconfig" user.email real@example.invalid
+git config --file "$gh_home/gitconfig" pull.rebase true
+gh_run || fail "setup-github.sh failed on a git config that was set up already"
+[ "$(git config --file "$gh_home/gitconfig" user.name)" = "Real Name" ] || fail "setup-github.sh replaced user.name"
+[ "$(git config --file "$gh_home/gitconfig" user.email)" = real@example.invalid ] || fail "setup-github.sh replaced user.email"
+[ "$(git config --file "$gh_home/gitconfig" pull.rebase)" = true ] || fail "setup-github.sh replaced pull.rebase"
 
 echo "All helper script failure-path tests passed."

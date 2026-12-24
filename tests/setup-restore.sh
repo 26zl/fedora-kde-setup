@@ -133,7 +133,7 @@ for scenario in filesystem space archive snapshot nested mount efi missing; do
     [ "$scenario" != missing ] || mv "$stub/btrfs.off" "$stub/btrfs"
     if [ "$scenario" = efi ]; then
         grep -q 'mount the EFI system partition' "$scratch/output" || fail "an unmounted ESP was not refused"
-        rm -rf "$fixture/sys"
+        rm -rf "${fixture:?}/sys"
     fi
     ! grep -q SETUP_MUTATION "$RESTORE_LOG" || fail "$scenario reached a system mutation"
     [ "$(find "$fixture/.fedora-kde-setup-backups" -name READY 2>/dev/null | wc -l)" -eq 0 ] || fail "incomplete backup was announced as ready"
